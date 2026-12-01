@@ -545,7 +545,7 @@
       </div>
       ${posHtml(d)}
       <div class="card">
-        <h3>分时走势 <span class="tag">红涨绿跌=价格 黄=均价 红绿柱=分钟量 紫=上证 虚线=支撑/压力</span></h3>
+        <h3>分时走势 <span class="tag">红涨绿跌=价格 黄=均价 红绿柱=分钟量 紫=上证 白点=最强T机会（红圈急涨/绿圈急跌）</span></h3>
         <canvas id="msTChart" height="320" style="width:100%"></canvas>
       </div>
       <div class="card">
@@ -736,12 +736,17 @@
     pts.forEach((p, i) => (i ? ctx.lineTo(xs(i), ps(p.price)) : ctx.moveTo(xs(i), ps(p.price))));
     ctx.stroke();
 
-    // 标记最强 T 机会
+    // 标记最强 T 机会：白色实心 + 方向色描边
+    // 之前用红/绿实心圆，和红/绿价格线同色，点埋在线上看不出来
     (d.topT || []).forEach((c) => {
       const i = pts.findIndex((p) => p.t === c.t);
       if (i < 0) return;
-      ctx.beginPath(); ctx.arc(xs(i), ps(c.price), 3.5, 0, Math.PI * 2);
-      ctx.fillStyle = c.dir === 'down' ? '#3ddc97' : '#ff7b72'; ctx.fill();
+      const cx = xs(i), cy = ps(c.price);
+      ctx.beginPath(); ctx.arc(cx, cy, 4.0, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff'; ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = c.dir === 'down' ? '#3ddc97' : '#f04438';
+      ctx.stroke();
     });
 
     // 时间轴
