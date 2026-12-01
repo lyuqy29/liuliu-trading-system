@@ -353,3 +353,7 @@ tr.msedit td { background: rgba(59,130,246,.06); }
 /* 位阶表：现价贴住某条支撑/压力时用金色底提示（与急涨急杀的红绿底区分开） */
 .mstable tr.atlevel td { background: rgba(253,176,34,.075); }
 .mstable tr.atlevel:hover td { background: rgba(253,176,34,.13); }
+
+/* 涨跌胶囊：A股口径红涨绿跌（与 .pill.good/.bad 的「语义好/坏」区分开） */
+.pill.up   { background: rgba(240,68,56,.14); color: #ff8a80; border-color: rgba(240,68,56,.38); }
+.pill.down { background: rgba(18,183,106,.14); color: #3ddc97; border-color: rgba(18,183,106,.38); }

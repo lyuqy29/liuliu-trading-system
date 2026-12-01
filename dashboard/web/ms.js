@@ -275,7 +275,8 @@
     const y = (v) => h - 12 - (v - min) / (max - min || 1) * (h - 24);
     ctx.beginPath();
     vals.forEach((v, i) => (i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v))));
-    ctx.strokeStyle = vals[vals.length - 1] >= vals[0] ? '#12b76a' : '#f04438';
+    // A股口径：红涨绿跌
+    ctx.strokeStyle = vals[vals.length - 1] >= vals[0] ? '#ff7b72' : '#3ddc97';
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.lineTo(x(vals.length - 1), h - 4); ctx.lineTo(x(0), h - 4); ctx.closePath();
@@ -531,7 +532,7 @@
           <div><div class="title">${esc(d.name)} <span class="code">${esc(d.code)}</span></div>
             <div class="empty-note">${esc(d.date)} · 昨收 ${fmt(d.prev_close)} · 日线${esc(d.state)}</div></div>
           <div class="price mono">${fmt(d.last)}</div>
-          <span class="pill ${d.chg >= 0 ? 'good' : 'bad'}">${d.chg >= 0 ? '+' : ''}${d.chg}%</span>
+          <span class="pill ${d.chg >= 0 ? 'up' : 'down'}">${d.chg >= 0 ? '+' : ''}${d.chg}%</span>
         </div>
         <div class="msstats">
           <div><b class="mono">${fmt(d.amp)}%</b><span>日内振幅</span></div>
@@ -544,7 +545,7 @@
       </div>
       ${posHtml(d)}
       <div class="card">
-        <h3>分时走势 <span class="tag">白=价格 黄=均价 柱=分钟量 紫=上证涨跌 虚线=支撑/压力</span></h3>
+        <h3>分时走势 <span class="tag">红涨绿跌=价格 黄=均价 红绿柱=分钟量 紫=上证 虚线=支撑/压力</span></h3>
         <canvas id="msTChart" height="320" style="width:100%"></canvas>
       </div>
       <div class="card">
@@ -687,7 +688,9 @@
     const vmax = Math.max(...pts.map((p) => p.vol), 1);
     pts.forEach((p, i) => {
       const h = p.vol / vmax * volH;
-      ctx.fillStyle = p.price >= (pts[i - 1] ? pts[i - 1].price : d.prev_close) ? 'rgba(18,183,106,.65)' : 'rgba(240,68,56,.65)';
+      // A股口径：红涨绿跌（红 = 比上一分钟高）
+      ctx.fillStyle = p.price >= (pts[i - 1] ? pts[i - 1].price : d.prev_close)
+        ? 'rgba(240,68,56,.65)' : 'rgba(18,183,106,.65)';
       ctx.fillRect(xs(i) - 0.8, volTop + volH - h, Math.max(1.6, (w - 92) / pts.length * 0.8), h);
     });
 
@@ -727,9 +730,9 @@
     pts.forEach((p, i) => (i ? ctx.lineTo(xs(i), ps(p.avg)) : ctx.moveTo(xs(i), ps(p.avg))));
     ctx.stroke();
 
-    // 价格线
+    // 价格线：A股口径红涨绿跌
     const up = d.last >= d.prev_close;
-    ctx.strokeStyle = up ? '#3ddc97' : '#ff7b72'; ctx.lineWidth = 1.8; ctx.beginPath();
+    ctx.strokeStyle = up ? '#ff7b72' : '#3ddc97'; ctx.lineWidth = 1.8; ctx.beginPath();
     pts.forEach((p, i) => (i ? ctx.lineTo(xs(i), ps(p.price)) : ctx.moveTo(xs(i), ps(p.price))));
     ctx.stroke();
 
@@ -738,7 +741,7 @@
       const i = pts.findIndex((p) => p.t === c.t);
       if (i < 0) return;
       ctx.beginPath(); ctx.arc(xs(i), ps(c.price), 3.5, 0, Math.PI * 2);
-      ctx.fillStyle = c.dir === 'down' ? '#3ddc97' : '#f6c85f'; ctx.fill();
+      ctx.fillStyle = c.dir === 'down' ? '#3ddc97' : '#ff7b72'; ctx.fill();
     });
 
     // 时间轴
