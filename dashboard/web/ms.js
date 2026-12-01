@@ -736,15 +736,22 @@
     pts.forEach((p, i) => (i ? ctx.lineTo(xs(i), ps(p.price)) : ctx.moveTo(xs(i), ps(p.price))));
     ctx.stroke();
 
-    // 标记最强 T 机会：白色实心 + 方向色描边
-    // 之前用红/绿实心圆，和红/绿价格线同色，点埋在线上看不出来
+    // 标记最强 T 机会：深色外环兜边 + 白色实心 + 方向色描边
+    // 之前用红/绿实心圆，和红/绿价格线同色，点埋在线上看不出来。
+    // 白心负责「跳出来」，深色外环负责和底下的价格线/量柱切开，
+    // 方向色描边负责「是急涨还是急跌」，三层各管一件事。
     (d.topT || []).forEach((c) => {
       const i = pts.findIndex((p) => p.t === c.t);
       if (i < 0) return;
       const cx = xs(i), cy = ps(c.price);
-      ctx.beginPath(); ctx.arc(cx, cy, 4.0, 0, Math.PI * 2);
+      // 1) 深色外环：紧贴彩色描边外侧，避免点和自己压住的那条线糊在一起
+      ctx.beginPath(); ctx.arc(cx, cy, 5.7, 0, Math.PI * 2);
+      ctx.lineWidth = 1.4; ctx.strokeStyle = 'rgba(9,13,24,.92)'; ctx.stroke();
+      // 2) 白心
+      ctx.beginPath(); ctx.arc(cx, cy, 4.4, 0, Math.PI * 2);
       ctx.fillStyle = '#ffffff'; ctx.fill();
-      ctx.lineWidth = 1.8;
+      // 3) 方向色描边：红圈=急涨T出，绿圈=急跌正T
+      ctx.lineWidth = 2;
       ctx.strokeStyle = c.dir === 'down' ? '#3ddc97' : '#f04438';
       ctx.stroke();
     });
