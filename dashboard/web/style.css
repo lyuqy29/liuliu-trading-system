@@ -357,3 +357,11 @@ tr.msedit td { background: rgba(59,130,246,.06); }
 /* 涨跌胶囊：A股口径红涨绿跌（与 .pill.good/.bad 的「语义好/坏」区分开） */
 .pill.up   { background: rgba(240,68,56,.14); color: #ff8a80; border-color: rgba(240,68,56,.38); }
 .pill.down { background: rgba(18,183,106,.14); color: #3ddc97; border-color: rgba(18,183,106,.38); }
+
+/* 缺料提示：模型「标准版」但有一项没验时，别让人只看等级 */
+.miss-tag { display: block; font-size: 10.5px; color: #fdb022; margin-top: 2px; opacity: .9; }
+.miss-warn {
+  margin: 0 0 12px; padding: 8px 10px; font-size: 12px; line-height: 1.6;
+  color: #fdb022; background: rgba(253,176,34,.08);
+  border-left: 3px solid #fdb022; border-radius: 3px;
+}
