@@ -560,7 +560,7 @@
       <div class="grid2">
         <div class="card">
           <h3>当日最强 T 机会 <span class="tag">|涨跌| × 量能倍数 · 底色 = 急涨急杀（|涨跌| ≥ 1%）</span></h3>
-          <table class="mstable"><thead><tr><th>时间</th><th>价格</th><th>分钟涨跌</th><th>量比</th><th>距均价</th><th>大盘</th><th>下方支撑</th><th>判定</th></tr></thead>
+          <table class="mstable" id="msTopT"><thead><tr><th>时间</th><th>价格</th><th>分钟涨跌</th><th>量比</th><th>距均价</th><th>大盘</th><th>下方支撑</th><th>判定</th></tr></thead>
           <tbody>${topRows || '<tr><td colspan="8" class="empty-note">无</td></tr>'}</tbody></table>
           <div class="empty-note" style="margin-top:8px">${earlyTxt}</div>
         </div>
@@ -664,8 +664,13 @@
     const pts = d.points || [], idx = d.index || [];
     if (pts.length < 2) return;
     const dpr = window.devicePixelRatio || 1;
-    const w = cv.parentElement.clientWidth - 24 || 900;
-    const H = 340, priceH = 190, volTop = 200, volH = 48, idxTop = 262, idxH = 48;
+    // 手机上卡片更窄：图例/时间轴会挤，改按视口比例给高度
+    const narrow = (cv.parentElement.clientWidth || 900) < 560;
+    const w = cv.parentElement.clientWidth - (narrow ? 12 : 24) || 900;
+    const H = narrow ? 260 : 340;
+    const scale = H / 340;
+    const priceH = 190 * scale, volTop = 200 * scale, volH = 48 * scale;
+    const idxTop = 262 * scale, idxH = 48 * scale;
     cv.width = w * dpr; cv.height = H * dpr; cv.style.height = H + 'px';
     const ctx = cv.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -866,6 +871,9 @@
       $('msCode').value = c;
       analyzeStock(c);
     }
-    window.addEventListener('resize', () => { if (ST.stock) drawSpark(ST.stock.closes); });
+    window.addEventListener('resize', () => {
+    if (ST.stock) drawSpark(ST.stock.closes);
+    if (ST.min && ST.view === 'intraday') drawIntraday(ST.min);   // 手机横竖屏切换后重画
+  });
   });
 })();
