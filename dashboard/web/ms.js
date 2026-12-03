@@ -511,6 +511,14 @@
       || '<li class="empty-note">今日没有触发急涨急跌类信号（振幅太小或没放量）</li>';
 
     const nearestBelow = nearest(d.last);
+    // 「最强 T 机会」的筛选规则来自后端，标签和空态都按实际门槛写，避免口径漂移
+    const rule = d.topT_rule || {};
+    const topTag = `|涨跌| × 量能倍数 · 门槛 |涨跌| ≥ ${rule.min_chg ?? 0.5}%`
+      + `（或 ≥ ${(rule.min_chg ?? 0.5) / 2}% 且量比 ≥ ${rule.min_vmul ?? 2}）`
+      + ` · 间隔 ≥ ${rule.gap_min ?? 20} 分钟 · 最多 ${rule.max ?? 8} 个`;
+    const topEmpty = `今天没有达到门槛的 T 机会：门槛是分钟涨跌 ≥ ${rule.min_chg ?? 0.5}%`
+      + `（或 ≥ ${(rule.min_chg ?? 0.5) / 2}% 且量比 ≥ ${rule.min_vmul ?? 2}）。`
+      + '振幅小、量能跟不上就没有可做的 T，硬做是给手续费打工。';
     const levelRows = levels.map((lv) => {
       const isSup = lv.side === 'support';
       const thin = Math.abs(lv.dist) <= 0.5;
@@ -559,9 +567,9 @@
       </div>
       <div class="grid2">
         <div class="card">
-          <h3>当日最强 T 机会 <span class="tag">|涨跌| × 量能倍数 · 底色 = 急涨急杀（|涨跌| ≥ 1%）</span></h3>
+          <h3>当日最强 T 机会 <span class="tag">${topTag}</span></h3>
           <table class="mstable" id="msTopT"><thead><tr><th>时间</th><th>价格</th><th>分钟涨跌</th><th>量比</th><th>距均价</th><th>大盘</th><th>下方支撑</th><th>判定</th></tr></thead>
-          <tbody>${topRows || '<tr><td colspan="8" class="empty-note">无</td></tr>'}</tbody></table>
+          <tbody>${topRows || `<tr><td colspan="8" class="empty-note">${topEmpty}</td></tr>`}</tbody></table>
           <div class="empty-note" style="margin-top:8px">${earlyTxt}</div>
         </div>
         <div class="card">
