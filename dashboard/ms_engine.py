@@ -982,6 +982,7 @@ def del_review(rid: int) -> dict:
 UT = "7eea3edcaed734bea9cbfc24409ed989"
 POOLSIZE = 600        # 一天可能 400+ 家涨停，pagesize=100 会把最高连板截断
 HIST_DAYS = 20        # 用近 N 个交易日作为情绪的对照基准
+HIST_LOOKBACK_DAYS = 45   # 回看窗口上限（东财涨停池只留约 3 周历史，再往前是空）
 HIST_FILE = os.path.join(DATA, "ms_sentiment_hist.json")
 
 
@@ -1017,9 +1018,14 @@ def _pct_rank(value, series) -> int | None:
 
 
 def _hist_dates(n: int) -> list[str]:
-    """从今天往前取 n 个工作日的日期串（周末跳过；节假日靠返回 tc=0 过滤）。"""
+    """从今天往前取若干工作日的日期串。
+
+    东财涨停池只保留约 3 周历史（再往前查会返回空），所以回看窗口按自然日
+    封顶，避免为了凑满 n 天而空打几十个无效请求。
+    """
     out, day = [], datetime.date.today()
-    while len(out) < n * 2 and len(out) < 60:          # 多取几天，给节假日留余量
+    floor = day - datetime.timedelta(days=HIST_LOOKBACK_DAYS)
+    while day >= floor and len(out) < n * 2:
         if day.weekday() < 5:
             out.append(day.strftime("%Y%m%d"))
         day -= datetime.timedelta(days=1)
