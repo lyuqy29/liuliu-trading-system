@@ -1,7 +1,16 @@
-"""行情与指标层：拉取 A 股前复权日 K，计算移动平均带、乖离、异动事件。
+"""行情与指标层：拉取日 K（A 股前复权 / 港股），计算移动平均带、乖离、异动事件。
 
 数据源：腾讯 web.ifzq.gtimg.cn（实测最稳定）。仅用标准库。
 所有口径对应 laofan-trading-system/references/ma-band.md 与 models.md 的 ※ 量化定义。
+
+支持市场：
+    A 股   sh600519 / sz300750 / bj8xxxxx（6 位）
+    港股   hk00700（5 位，可写 00700 / 700.hk）
+
+⚠️ 港股只做「行情 + 指标 + 异动标签」，九大模型对它不适用：
+   模型的核心要素「异动价」= 涨停 / 跌停 / 涨停破板，而港股没有涨跌停，
+   limit_pct() 对港股返回 100 使其永不触发。因此 models.evaluate() 在港股上
+   必然返回「无模型命中」。详细说明见 models.py 顶部的声明。
 """
 from __future__ import annotations
 
@@ -72,7 +81,13 @@ def is_hk(sym: str) -> bool:
 
 
 def limit_pct(sym: str, name: str = "") -> float:
-    # 港股没有涨跌停。给一个永不触发的值，避免把普通大涨误标成「涨停」
+    """涨跌停幅度（%），用于 events() 判定涨停/跌停/涨停破板。
+
+    港股返回 100（永不触发）：港股没有涨跌停制度。
+    ⚠️ 这个值会连带让九大模型的「异动价」要素在港股上永远不成立，
+       所以 models.evaluate() 对港股的结果必然是「无模型命中」——
+       这是设计使然，详见 models.py 顶部的说明。
+    """
     if is_hk(sym):
         return 100.0
     if "ST" in name.upper():
