@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import re
@@ -979,44 +980,143 @@ def del_review(rid: int) -> dict:
 
 # ---------------------------------------------------------------- 市场情绪（E3）
 UT = "7eea3edcaed734bea9cbfc24409ed989"
+POOLSIZE = 600        # 一天可能 400+ 家涨停，pagesize=100 会把最高连板截断
+HIST_DAYS = 20        # 用近 N 个交易日作为情绪的对照基准
+HIST_FILE = os.path.join(DATA, "ms_sentiment_hist.json")
 
 
-def _pool(kind: str) -> dict:
-    """涨停/跌停池：东财 push2ex，tc=家数，lbc=连板数。"""
+def _pool(kind: str, date: str | None = None, pz: int = POOLSIZE) -> dict:
+    """涨停/跌停池。tc=家数（全量准确），lbc=连板数。
+
+    按连板数降序取，保证最高连板不会被分页截断（按封板时间升序时，
+    第 100 条之后可能出现更高的板）。
+    """
+    d0 = date or time.strftime("%Y%m%d")
     url = (f"https://push2ex.eastmoney.com/getTopic{kind}Pool?ut={UT}&dpt=wz.ztzt"
-           f"&Pageindex=0&pagesize=100&sort=fbt%3Aasc&date={time.strftime('%Y%m%d')}")
+           f"&Pageindex=0&pagesize={pz}&sort=lbc%3Adesc&date={d0}")
     try:
         d = _get(url, "https://quote.eastmoney.com/", tries=1)
     except DataError:
-        return {"tc": None, "max_board": None, "top": []}
+        return {"tc": None, "max_board": None, "top": [], "ok": False}
     data = d.get("data") or {}
     items = data.get("pool") or []
     boards = [i.get("lbc") or 0 for i in items]
     top = [{"name": i.get("n"), "board": i.get("lbc"), "industry": i.get("hybk")}
            for i in sorted(items, key=lambda x: -(x.get("lbc") or 0))[:5]]
-    return {"tc": data.get("tc"), "max_board": max(boards) if boards else 0, "top": top}
+    tc = data.get("tc")
+    return {"tc": tc, "max_board": max(boards) if boards else 0,
+            "top": top, "ok": tc is not None}
+
+
+def _pct_rank(value, series) -> int | None:
+    """value 在 series 中的百分位（0—100）。series 为空返回 None。"""
+    if not series:
+        return None
+    below = sum(1 for x in series if x < value)
+    return round(below / len(series) * 100)
+
+
+def _hist_dates(n: int) -> list[str]:
+    """从今天往前取 n 个工作日的日期串（周末跳过；节假日靠返回 tc=0 过滤）。"""
+    out, day = [], datetime.date.today()
+    while len(out) < n * 2 and len(out) < 60:          # 多取几天，给节假日留余量
+        if day.weekday() < 5:
+            out.append(day.strftime("%Y%m%d"))
+        day -= datetime.timedelta(days=1)
+    return out
+
+
+def _build_hist() -> dict:
+    """抓近 N 个交易日的涨停/跌停家数与最高连板，落盘缓存，一天只算一次。"""
+    import concurrent.futures as cf
+    need = HIST_DAYS + 2
+    dates = _hist_dates(need)
+    rows = []
+    with cf.ThreadPoolExecutor(max_workers=6) as ex:
+        fut = {dt: (ex.submit(_pool, "ZT", dt), ex.submit(_pool, "DT", dt)) for dt in dates}
+        for dt, (fz, fd) in fut.items():
+            zt, dtp = fz.result(), fd.result()
+            if not zt["ok"] or not zt["tc"]:
+                continue                                # 周末 / 节假日 / 取数失败
+            rows.append({"date": dt, "lu": zt["tc"], "ld": dtp["tc"] or 0,
+                         "mb": zt["max_board"] or 0})
+    rows.sort(key=lambda r: r["date"])
+    hist = {"built": time.strftime("%Y-%m-%d %H:%M:%S"), "symbol": "上证",
+            "days": rows[-HIST_DAYS:]}
+    try:
+        os.makedirs(DATA, exist_ok=True)
+        with open(HIST_FILE, "w", encoding="utf-8") as f:
+            json.dump(hist, f, ensure_ascii=False)
+    except OSError:
+        pass
+    return hist
+
+
+def _hist() -> list[dict]:
+    """近 N 个交易日的样本；当天构建过就直接用文件，否则重抓。"""
+    try:
+        with open(HIST_FILE, encoding="utf-8") as f:
+            hist = json.load(f)
+        days = hist.get("days") or []
+        if str(hist.get("built", ""))[:10] == time.strftime("%Y-%m-%d") and len(days) >= 5:
+            return days
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        pass
+    return _build_hist().get("days") or []
 
 
 def sentiment() -> dict:
     def build():
         import concurrent.futures as cf
         with cf.ThreadPoolExecutor(max_workers=2) as ex:
-            zt, dt = ex.submit(_pool, "ZT"), ex.submit(_pool, "DT")
-            zt, dt = zt.result(), dt.result()
+            fz, fd = ex.submit(_pool, "ZT"), ex.submit(_pool, "DT")
+            zt, dt = fz.result(), fd.result()
         ov = overview()
         sh = ov["indices"].get("上证") or {}
         chg = sh.get("ret1")
-        lu, ld = zt.get("tc") or 0, dt.get("tc") or 0
-        mb = zt.get("max_board") or 0
-        temp = 50 + (chg or 0) * 8 + (lu - ld) * 0.6 + (mb - 3) * 3
+
+        # 取数失败绝不当 0：涨停池挂掉时 (lu-ld) 会从 +73 变成 -15，
+        # 市场明明过热却被读成偏冷，比不给数字危险得多。
+        missing = [n for n, ok in (("涨停池", zt["ok"]), ("跌停池", dt["ok"])) if not ok]
+        if missing:
+            return {"limit_up": zt["tc"], "limit_down": dt["tc"], "max_board": zt["max_board"],
+                    "zt_top": zt["top"], "dt_top": dt["top"],
+                    "index_chg": chg, "index_state": sh.get("state"),
+                    "temp": None, "level": "取数失败", "missing": missing,
+                    "asof": time.strftime("%m-%d %H:%M"),
+                    "note": f"{'、'.join(missing)}取数失败，温度不计算——"
+                            "不要把它当成冰点，此时该看指数和量能自己做判断"}
+
+        lu, ld, mb = zt["tc"], dt["tc"] or 0, zt["max_board"] or 0
+        today = time.strftime("%Y%m%d")
+        # 基准样本要排除当天：否则拿今天和「含今天」的分布比，分位会被自己稀释
+        hist = [r for r in _hist() if r["date"] < today]
+        net_hist = [r["lu"] - r["ld"] for r in hist] if hist else []
+        mb_hist = [r["mb"] for r in hist] if hist else []
+        net_pct = _pct_rank(lu - ld, net_hist)
+        mb_pct = _pct_rank(mb, mb_hist)
+
+        if net_pct is None:
+            # 没有历史样本时退回旧口径，但把降级原因写出来
+            temp = 50 + (chg or 0) * 8 + (lu - ld) * 0.6 + (mb - 3) * 3
+            basis = "无历史样本，按绝对口径估算（对比基准缺失，仅作参考）"
+        else:
+            # 以近 N 个交易日的分布为基准：分位 50 = 典型日，
+            # 这样"普通日"落在中性，而不是像绝对口径那样一上来就偏热。
+            idx_term = max(-15.0, min(15.0, (chg or 0) * 8))
+            temp = 50 + idx_term + (net_pct - 50) * 0.7 + ((mb_pct or 50) - 50) * 0.2
+            basis = (f"以近 {len(hist)} 个交易日为基准：涨跌停净额处于 "
+                     f"{net_pct}% 分位，最高连板处于 {mb_pct}% 分位")
         temp = max(0, min(100, round(temp)))
         level = "过热" if temp >= 80 else "偏热" if temp >= 60 else "中性" if temp >= 40 else "偏冷" if temp >= 25 else "冰点"
         return {"limit_up": lu, "limit_down": ld, "max_board": mb,
-                "zt_top": zt.get("top") or [], "dt_top": dt.get("top") or [],
+                "zt_top": zt["top"], "dt_top": dt["top"],
                 "index_chg": chg, "index_state": sh.get("state"),
-                "temp": temp, "level": level,
+                "temp": temp, "level": level, "missing": [],
+                "net_pct": net_pct, "mb_pct": mb_pct, "hist_days": len(hist),
                 "asof": time.strftime("%m-%d %H:%M"),
-                "note": "涨跌家数接口在当前网络下不可用，温度用「指数涨跌 + 涨停/跌停家数 + 最高连板」合成"}
+                "note": basis + "。注意涨停家数是当日累计值，盘中读数天然偏低，"
+                                "跨时段不可直接比较"}
     return _cached("sentiment", build, ttl=300)
 
 
