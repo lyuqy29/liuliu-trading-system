@@ -34,9 +34,24 @@ class DataSourceError(RuntimeError):
     """
 
 
+def _hk_symbol(base: str) -> str:
+    b = (base or "").strip()
+    if not b.isdigit() or not (1 <= len(b) <= 5):
+        raise DataSourceError("港股代码格式不对，请写成 hk00700 或 00700")
+    return "hk" + b.zfill(5)
+
+
 def symbol_of(code: str) -> str:
-    """代码 → 腾讯符号（sh600519）。非法代码抛 DataSourceError 而不是 ValueError。"""
-    raw = str(code or "").strip().lower().replace(".", "").replace(" ", "")
+    """代码 → 腾讯符号（sh600519 / hk00700）。非法代码抛 DataSourceError 而不是 ValueError。"""
+    raw = str(code or "").strip().lower().replace(" ", "").replace(".", "")
+    # 港股：hk00700 / 00700 / 700.hk（点已被去掉，剩下 700hk）
+    if raw.endswith("hk") and raw[:-2].isdigit():
+        return _hk_symbol(raw[:-2])
+    if raw.startswith("hk") and raw[2:].isdigit():
+        return _hk_symbol(raw[2:])
+    # 裸的 5 位且以 0 开头一律按港股处理（A 股是 6 位，5 位是港股的标准写法）
+    if raw.isdigit() and len(raw) == 5 and raw.startswith("0"):
+        return _hk_symbol(raw)
     if raw[:2] in ("sh", "sz", "bj"):
         prefix, base = raw[:2], raw[2:]
     elif raw[:2] in ("60", "68", "90", "51", "58", "11"):
@@ -46,13 +61,20 @@ def symbol_of(code: str) -> str:
     elif raw[:2] in ("43", "83", "87", "92"):
         prefix, base = "bj", raw
     else:
-        raise DataSourceError("请输入 6 位 A 股代码（一次一个），例如 600519")
+        raise DataSourceError("请输入 6 位 A 股代码，或港股代码（如 hk00700 / 00700）")
     if len(base) != 6 or not base.isdigit():
-        raise DataSourceError("请输入 6 位 A 股代码（一次一个），例如 600519")
+        raise DataSourceError("请输入 6 位 A 股代码，或港股代码（如 hk00700 / 00700）")
     return prefix + base
 
 
+def is_hk(sym: str) -> bool:
+    return str(sym or "").startswith("hk")
+
+
 def limit_pct(sym: str, name: str = "") -> float:
+    # 港股没有涨跌停。给一个永不触发的值，避免把普通大涨误标成「涨停」
+    if is_hk(sym):
+        return 100.0
     if "ST" in name.upper():
         return 5.0
     base = sym[2:]

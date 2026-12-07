@@ -90,17 +90,37 @@ def _cached(key: str, fn, ttl: int = _TTL):
     return val
 
 
+def _hk_symbol(base: str) -> str:
+    b = (base or "").strip()
+    if not b.isdigit() or not (1 <= len(b) <= 5):
+        raise DataError("港股代码格式不对，请写成 hk00700 或 00700")
+    return "hk" + b.zfill(5)
+
+
+def is_hk(sym_or_code: str) -> bool:
+    s = str(sym_or_code or "").strip().lower()
+    return s.startswith("hk") or (s.isdigit() and len(s) == 5 and s.startswith("0"))
+
+
 def symbol_of(code: str) -> str:
-    code = str(code).strip().lower()
+    code = str(code).strip().lower().replace(" ", "").replace(".", "")
+    if code.endswith("hk") and code[:-2].isdigit():      # 0700.hk
+        return _hk_symbol(code[:-2])
+    if code.startswith("hk") and code[2:].isdigit():
+        return _hk_symbol(code[2:])
+    if code.isdigit() and len(code) == 5 and code.startswith("0"):
+        return _hk_symbol(code)
     if code[:2] in ("sh", "sz", "bj"):
-        return code
+        code = code[2:]
+    if len(code) != 6 or not code.isdigit():
+        raise DataError("代码格式不对，试试 6 位 A 股代码（600519）或港股（hk00700）")
     if code.startswith(("60", "68", "90", "51", "58")):
         return "sh" + code
     if code.startswith(("00", "30", "20", "15", "16", "39")):
         return "sz" + code
     if code.startswith(("43", "83", "87", "92")):
         return "bj" + code
-    raise DataError("代码格式不对，试试 6 位代码，例如 600519")
+    raise DataError("代码格式不对，试试 6 位 A 股代码（600519）或港股（hk00700）")
 
 
 def kline(sym: str, n: int = 130, tries: int = 3, timeout: int = 20) -> list[dict]:
