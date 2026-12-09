@@ -644,10 +644,100 @@ def plan() -> dict:
 
 # ---------------------------------------------------------------- 日内做T
 # 日内做T：当日最强 T 机会的筛选参数
-TOP_T_MAX = 8          # 最多列几个（够复盘，又不至于刷屏）
-TOP_T_GAP_MIN = 20     # 相邻两个点的最小间隔（分钟），同一波段不重复标
+TOP_T_MAX = 12         # 安全上限（按时间先后截断，不是按分数截断）
+TOP_T_BUCKET = 20      # 固定 20 分钟一个区间，每个区间只留最强的那个点
+TOP_T_MIN_GAP = 5      # 相邻两个点至少隔 5 分钟（真实时钟），去掉同一波的连号分钟
 TOP_T_MIN_CHG = 0.5    # 强度门槛：分钟涨跌 >= 0.5%
 TOP_T_MIN_VMUL = 2.0   # 或者：涨跌 >= 0.25% 且量比 >= 2.0（放量小跑也算）
+
+
+def _clock_minute(t: str) -> int:
+    """HHMM → 当天第几分钟（真实时钟，跨午休会自然拉开距离）。"""
+    try:
+        return int(str(t)[:2]) * 60 + int(str(t)[2:4])
+    except (TypeError, ValueError):
+        return 0
+
+
+def _bucket_of(t: str, is_hk: bool) -> int:
+    """HHMM → 所属的固定时间桶编号。
+
+    上午用 0、1、2…；下午统一加 1000 偏移。
+    这样 11:30 与 13:01 不会因为「交易分钟都被压到午休两侧」而落进同一个桶——
+    它们是上午尾盘和下午开盘，是两件事。
+    """
+    hm = _clock_minute(t)
+    open_am = 9 * 60 + 30
+    am_len = 150 if is_hk else 120          # 港股上午到 12:00，A 股到 11:30
+    if hm <= open_am + am_len:
+        return max(0, hm - open_am) // TOP_T_BUCKET
+    return 1000 + max(0, hm - 13 * 60) // TOP_T_BUCKET
+
+
+def _sid_minute(t: str, is_hk: bool) -> int:
+    """把 HHMM 换算成「自开盘起的交易分钟数」，把午休挖掉。
+
+    A 股：09:30–11:30 记 0–120，13:00–15:00 接 120–240。
+    港股：09:30–12:00 记 0–150，13:00–16:00 接 150–330。
+    """
+    try:
+        hm = int(str(t)[:2]) * 60 + int(str(t)[2:4])
+    except (TypeError, ValueError):
+        return 0
+    open_am = 9 * 60 + 30
+    if is_hk:
+        am_len = 150                     # 09:30–12:00
+    else:
+        am_len = 120                     # 09:30–11:30
+    if hm <= open_am + am_len:
+        return max(0, hm - open_am)
+    return am_len + max(0, hm - 13 * 60)
+
+
+def pick_top_t(cand: list[dict], is_hk: bool = False) -> list[dict]:
+    """从候选分钟里挑出「当日最强 T 机会」。
+
+    之前用「按分数全局贪心 + 20 分钟内互斥」，后出现的强点会抢占窗口、
+    把先前已经显示的点挤掉，导致列表和分时图上的标记会莫名消失/被覆盖。
+
+    现在改成**固定时间分桶**：把交易日切成连续的 TOP_T_BUCKET 分钟区间，
+    每个区间内只保留最强的那一个点。
+    - 区间一旦过去，里面不会再冒出新分钟，结果就永久固定；
+    - 后面的区间只影响自己，不可能回头覆盖前面的区间。
+
+    分桶之后再做一次「最小间隔」过滤：按时间顺序走，与上一个保留点相隔
+    不到 TOP_T_MIN_GAP 真实分钟的就丢掉**后来那个**。因为只向前丢弃，
+    已经保留的点永远不会被删掉，单调性依然成立。
+    这一步是为了去掉同一个波段的连号分钟（分桶边界会把一次 3 分钟的
+    连续下跌切成两个桶，各出一个点，看着像重复）。
+    注意间隔用真实时钟而不是交易分钟：11:28 与 13:01 交易分钟只差 3，
+    但一个是上午尾盘、一个是下午开盘，属于两件事，应当都保留。
+
+    所以「后面覆盖前面」在结构上被消除了，结果是当天数据的确定性函数，
+    与什么时候打开页面无关。
+    """
+    buckets: dict[int, dict] = {}
+    for c in cand:
+        strong = abs(c["chg"]) >= TOP_T_MIN_CHG or \
+            (abs(c["chg"]) >= TOP_T_MIN_CHG / 2 and c["vmul"] >= TOP_T_MIN_VMUL)
+        if not strong:
+            continue
+        b = _bucket_of(c["t"], is_hk)
+        cur = buckets.get(b)
+        if cur is None or c["score"] > cur["score"]:
+            buckets[b] = c
+
+    out, last_clock = [], None
+    for b in sorted(buckets):
+        c = buckets[b]
+        clk = _clock_minute(c["t"])
+        if last_clock is not None and clk - last_clock < TOP_T_MIN_GAP:
+            continue                    # 丢掉后出现的连号分钟，不回删已保留的
+        out.append(c)
+        last_clock = clk
+        if len(out) >= TOP_T_MAX:
+            break
+    return out
 
 MIN = "https://web.ifzq.gtimg.cn/appstock/app/minute/query?code={sym}"
 # 同一份分时数据在 proxy 上另有一个入口，结构完全一致（data.<sym>.data.data / .qt）
@@ -805,22 +895,7 @@ def intraday(code: str) -> dict:
                          "vmul": round(vmul, 1), "index_pct": idx_map.get(p["t"]),
                          "score": abs(chg) * min(vmul, 6), "dir": "up" if chg > 0 else "down"})
         cand.sort(key=lambda x: x["score"], reverse=True)
-        top, used = [], []
-        for c in cand:
-            # 强度门槛：太弱的一分钟波动不算 T 机会。不设门槛时，安静的日子
-            # 也会被噪声（±0.1%、量比 0.6×）填满，看着像有 8 个机会其实是假的。
-            strong = abs(c["chg"]) >= TOP_T_MIN_CHG or \
-                (abs(c["chg"]) >= TOP_T_MIN_CHG / 2 and c["vmul"] >= TOP_T_MIN_VMUL)
-            if not strong:
-                continue
-            # 间隔门槛：同一个波段不重复标记
-            if any(abs(int(c["t"]) - int(u)) < TOP_T_GAP_MIN for u in used):
-                continue
-            used.append(c["t"])
-            top.append(c)
-            if len(top) >= TOP_T_MAX:
-                break
-        top.sort(key=lambda x: x["t"])
+        top = pick_top_t(cand, is_hk(sym))
 
         # 去重：同类信号 10 分钟内只留第一个
         dedup, last = [], {}
@@ -922,7 +997,8 @@ def intraday(code: str) -> dict:
             "state": state, "dist_ma20": d20, "score": score, "tags": tags,
             "early": early,
             "topT": top,
-            "topT_rule": {"max": TOP_T_MAX, "gap_min": TOP_T_GAP_MIN,
+            "topT_rule": {"max": TOP_T_MAX, "bucket_min": TOP_T_BUCKET,
+                          "min_gap": TOP_T_MIN_GAP,
                           "min_chg": TOP_T_MIN_CHG, "min_vmul": TOP_T_MIN_VMUL},
             "range_pos": round((pts[-1]["price"] - low) / (high - low) * 100, 0) if high > low else 50,
             "points": pts[:600], "index": [{"t": k, "pct": v} for k, v in list(idx_map.items())[:600]],

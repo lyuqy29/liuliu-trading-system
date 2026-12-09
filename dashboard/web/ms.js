@@ -520,7 +520,8 @@
     const rule = d.topT_rule || {};
     const topTag = `|涨跌| × 量能倍数 · 门槛 |涨跌| ≥ ${rule.min_chg ?? 0.5}%`
       + `（或 ≥ ${(rule.min_chg ?? 0.5) / 2}% 且量比 ≥ ${rule.min_vmul ?? 2}）`
-      + ` · 间隔 ≥ ${rule.gap_min ?? 20} 分钟 · 最多 ${rule.max ?? 8} 个`;
+      + ` · 每 ${rule.bucket_min ?? 20} 分钟取最强一个（相邻至少隔 ${rule.min_gap ?? 5} 分钟）`
+      + ` · 最多 ${rule.max ?? 12} 个`;
     const topEmpty = `今天没有达到门槛的 T 机会：门槛是分钟涨跌 ≥ ${rule.min_chg ?? 0.5}%`
       + `（或 ≥ ${(rule.min_chg ?? 0.5) / 2}% 且量比 ≥ ${rule.min_vmul ?? 2}）。`
       + '振幅小、量能跟不上就没有可做的 T，硬做是给手续费打工。';
